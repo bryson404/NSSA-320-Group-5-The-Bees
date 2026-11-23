@@ -1,0 +1,23 @@
+---
+- name: Install backup tools (rsync and cron)
+  ansible.builtin.apt:
+    name:
+      - rsync
+      - cron
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create backup storage folder
+  ansible.builtin.file:
+    path: /var/backups/website
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Start and enable cron
+  ansible.builtin.service:
+    name: cron
+    state: started
+    enabled: true
