@@ -18,3 +18,7 @@ inventory.ini
 inventory.yml
 inventory.yaml
 hosts
+
+# Ansible restore staging (contains backup data)
+.restore_staging/
+ansible/.restore_staging/
