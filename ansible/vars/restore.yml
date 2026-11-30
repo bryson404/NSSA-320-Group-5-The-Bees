@@ -1,0 +1,16 @@
+---
+# Defaults for restore.yml. Override any of them with  -e name=value.
+# These describe the layout the M4 backup job produces; if M4 differs, change them here.
+
+restore_backup_dir: /var/backups/website       # on vm-backup-prod
+restore_backup_glob: "backup_*.tar.gz"
+restore_manifest_name: manifest.sha256         # SHA-256 manifest of the archives, in restore_backup_dir
+restore_backup_file: ""                        # pin an archive name; empty = newest by mtime
+
+restore_staging_dir: "{{ playbook_dir }}/.restore_staging"   # controller-side temp (git-ignored, removed after)
+restore_known_hosts: "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"
+restore_ssh_wait_timeout: 600                  # seconds to wait for the rebuilt VM's sshd
+
+# Optional: controller-side ABSOLUTE path of an "original" manifest (sha256sum format) of the
+# restored files; when set, the playbook runs `sha256sum -c` against it on the Web VM.
+restore_content_manifest: ""
