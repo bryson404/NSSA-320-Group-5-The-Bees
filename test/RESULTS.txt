@@ -1,1 +1,135 @@
+# Offline M5 test run (stubbed terraform/ansible/ssh/curl) - NOT evidence from a real Azure run.
+##### 1/3 static checks of restore.yml
+  PASS  4 plays parsed
+  PASS  play order/hosts = ['localhost', 'backupservers', 'webservers', 'localhost']
+  PASS  every play is named
+  PASS  all 38 tasks/handlers are named
+  PASS  all tasks use exactly one ansible.builtin.* module []
+  PASS  modules are known builtins []
+  PASS  no shell/raw tasks (commands are explicit)
+  PASS  module argument names valid []
+  PASS  35 Jinja expressions parse []
+  PASS  14 conditionals parse []
+  PASS  every variable resolves (defaults/register/facts/play vars): undefined=[]
+  PASS  all restore_* settings have defaults
+  PASS  plays 1-3 load vars/restore.yml
+  PASS  notified handlers exist: {'Restart nginx'}
+  PASS  restore only runs when drift detected (idempotent)
+  PASS  rescue path rolls back nginx config
+  PASS  nginx -t validates before restart
+  PASS  web play order: checksum -> layout -> drift -> restore -> restart -> run -> health -> manifest
+  PASS  cleanup of staged backup data runs even on failure
+  PASS  'Stage the archive...' is staging only -> changed_when: false
+  PASS  'Stage the original...' is staging only -> changed_when: false
+  PASS  'Fetch archive...' is staging only -> changed_when: false
+  PASS  backup VM verifies archive before fetch
+  PASS  host-key refresh reports changed only when key changed
+  PASS  files/verify_archive.sh exists, executable, bash -n clean
+  PASS  files/restore_extract.sh exists, executable, bash -n clean
+  PASS  files/refresh_known_hosts.sh exists, executable, bash -n clean
+  PASS  scripts/dr-test.sh bash -n clean
+  PASS  site.yml hosts {'backupservers', 'webservers'} exist in Terraform inventory {'backupservers', 'webservers'}
+  PASS  restore_backup_dir /var/backups/website is the dir the backupserver role creates ['/var/backups/website']
+  PASS  webserver role installs nginx (restore.yml also guarantees it)
+  PASS  webserver role deploys into /var/www/html (the restored path)
+  PASS  seed_backup.yml targets webservers then backupservers
+  PASS  files/make_backup.sh executable
 
+failures=0
+
+##### 2/3 helper scripts on real archives
+== verify_archive.sh
+  PASS  good archive verifies
+  PASS  prints VERIFIED <name> <sha256>
+  PASS  archive missing from manifest is rejected
+  PASS  nonexistent archive is rejected
+  PASS  path traversal in archive name rejected
+  PASS  tampered archive fails checksum
+  PASS  manifest using binary marker ('hash *name') works
+  PASS  stale entries for pruned files in manifest are ignored
+== restore_extract.sh layout
+  PASS  valid layout accepted
+  PASS  archive writing /etc/passwd rejected
+  PASS  absolute-path members rejected
+  PASS  '..' traversal rejected
+  PASS  archive missing etc/nginx rejected
+  PASS  ./-prefixed members accepted
+  PASS  garbage file rejected
+== restore_extract.sh diff/apply (fresh 'rebuilt VM' root)
+  PASS  fresh VM reported as DIFFERING
+  PASS  apply succeeds
+  PASS  after apply: IN_SYNC (idempotent, changed=0)
+  PASS  second apply is harmless
+  PASS  still IN_SYNC after re-apply
+  PASS  site content restored byte-for-byte
+  PASS  nginx.conf replaced by backed-up version
+  PASS  file mode preserved (640)
+  PASS  ownership preserved (www-data 33:33)
+  PASS  drift after manual edit is detected
+  PASS  deleted file is detected
+  PASS  apply repairs drift
+  PASS  repaired VM IN_SYNC
+== original-manifest check (what restore.yml / dr-test.sh run as sha256sum -c)
+  PASS  restored tree matches ORIGINAL manifest (sha256sum -c)
+  PASS  negative control: corrupted file IS caught by sha256sum -c
+== make_backup.sh (seed_backup.yml stand-in) produces an archive restore accepts
+  PASS  creates backup_*.tar.gz and reports its sha256
+  PASS  name matches restore glob backup_*.tar.gz
+  PASS  its layout passes restore's layout check
+  PASS  manifest line in seed_backup.yml's format verifies
+  PASS  backup -> restore round trip is identical
+== refresh_known_hosts.sh (stubbed ssh-keyscan/ssh-keygen)
+  PASS  first contact adds entry (CHANGED)
+  PASS  same key again -> UNCHANGED (idempotent)
+  PASS  rebuilt VM (new key) -> CHANGED
+  PASS  stale key removed, new key present, one entry
+  PASS  other hosts' entries left alone
+  PASS  unreachable host (no key) fails loudly
+
+passed=41 failed=0
+
+##### 3/3 dr-test.sh orchestration (stubbed)
+  PASS  rendered inventory.yml from real compute.tf heredoc
+  PASS  generated inventory is valid YAML with webservers/backupservers groups
+== 1. happy path
+  PASS  full drill exits 0 and reports ALL CHECKS PASSED
+  PASS  order: plan-destroy -> apply destroy -> rebuild apply -> restore.yml
+  PASS  restore.yml executed twice (restore + idempotency rerun)
+  PASS  pinned the pre-teardown archive (not 'newest', which could be a post-rebuild empty backup)
+  PASS  original manifest passed to restore.yml
+  PASS  never ran bare 'terraform destroy' (only targeted plan/apply)
+  PASS  evidence files written (manifest, log, sha256-check, rerun log)
+  PASS  --run-backup invoked BACKUP_CMD on the Web VM
+  PASS  inventory parsed correctly from compute.tf output (web IP 203.0.113.10)
+  PASS  IPs read from generated inventory.yml
+== 2. safety guards (must stop BEFORE destroying anything)
+  PASS  refuses to run without --yes; touched nothing
+  PASS  destroy plan that includes Backup VM is rejected
+  PASS  …and the destroy plan was never applied
+  PASS  plan deleting the NIC (would lose static IP binding) is rejected
+  PASS  --run-backup without BACKUP_CMD aborts before teardown
+  PASS  …nothing destroyed
+  PASS  Web VM already down at baseline -> abort, don't start a drill
+  PASS  --run-backup without BACKUP_CMD uses seed_backup.yml
+  PASS  fresh backup taken BEFORE teardown
+  PASS  failed backup aborts before teardown
+  PASS  …nothing destroyed
+== 3. failure detection (the drill must go RED when recovery is wrong)
+  PASS  restore.yml failure -> drill fails
+  PASS  restored data not matching manifest -> FAIL
+  PASS  HTTP 503 after restore -> FAIL
+  PASS  VM not actually rebuilt -> FAIL
+  PASS  Backup VM rebooted/recreated -> FAIL
+  PASS  backup archive altered -> FAIL
+  PASS  re-run with changed>0 -> FAIL
+  PASS  terraform drift after rebuild -> FAIL
+  PASS  restore that silently does nothing -> caught by checksums
+== 4. warnings / options
+  PASS  stale backup warns but lets checksum validation decide
+  PASS  site.yml runs between rebuild and restore when present
+  PASS  site.yml ordered before restore.yml
+  PASS  --skip-site skips it
+
+passed=36 failed=0
+
+M5 OFFLINE SUITE: ALL PASSED
