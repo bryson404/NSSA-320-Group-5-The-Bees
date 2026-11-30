@@ -2,16 +2,14 @@
 # restore.yml - M5 recovery: bring a freshly rebuilt vm-web-prod back to its backed-up state.
 #
 #   ansible-playbook -i inventory.yml restore.yml
-#   ansible-playbook -i inventory.yml restore.yml -e restore_backup_file=backup_2026-11-29_0200.tar.gz \
+#   ansible-playbook -i inventory.yml restore.yml -e restore_backup_file=backup_20261130_020000.tar.gz \
 #                    -e restore_content_manifest=/abs/path/manifest.sha256
 #
 # Flow:  1 control node: wait for sshd + refresh the Web VM's host key
 #        2 Backup VM   : pick archive, verify SHA-256 vs manifest, fetch to controller
-#        3 Web VM      : install nginx, verify layout, restore content+config, nginx -t
-#                        (roll back on failure), start nginx, local health check, manifest check
+#        3 Web VM      : install nginx, ensure target dirs exist, verify layout, restore content+config,
+#                        nginx -t (roll back on failure), start nginx, local health check, manifest check
 #        4 control node: external HTTP 200 check
-# Re-running is safe: when the Web VM already matches the archive nothing changes (changed=0).
-# Inventory groups come from Terraform's generated inventory: webservers / backupservers.
 
 # --------------------------------------------------------------------------- 1
 - name: Restore | Prepare control node (wait for SSH, refresh host key of rebuilt Web VM)
@@ -138,6 +136,17 @@
             cache_valid_time: 3600
             lock_timeout: 180
 
+        - name: Ensure target web and nginx directories exist
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: directory
+            owner: "{{ item.owner }}"
+            group: "{{ item.group }}"
+            mode: "0755"
+          loop:
+            - { path: "/var/www/html", owner: "www-data", group: "www-data" }
+            - { path: "/etc/nginx", owner: "root", group: "root" }
+
         - name: Stage the archive on the Web VM
           ansible.builtin.copy:
             src: "{{ hostvars[backup_host].restore_staged_path }}"
@@ -173,10 +182,16 @@
         - name: Restore with rollback of the NGINX config on failure
           when: drift.rc == 1
           block:
+            - name: Check if /etc/nginx exists before snapshot
+              ansible.builtin.stat:
+                path: /etc/nginx
+              register: nginx_dir
+
             - name: Keep the pre-restore NGINX config (once) for rollback
               ansible.builtin.command: cp -a /etc/nginx /etc/nginx.pre-restore
               args:
                 creates: /etc/nginx.pre-restore
+              when: nginx_dir.stat.exists
 
             - name: Extract site content and NGINX config
               ansible.builtin.script:

@@ -1,0 +1,140 @@
+---
+- name: Backup Setup | Generate VM-to-VM SSH key and configure backup script on Backup VM
+  hosts: backupservers
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/restore.yml
+  vars:
+    backup_ssh_key_path: /root/.ssh/id_ed25519_backup
+    backup_script_path: /usr/local/sbin/setup_backups.sh
+    web_host_alias: "{{ groups['webservers'][0] }}"
+    web_private_ip: "{{ hostvars[web_host_alias]['private_ip'] | default('10.0.1.10') }}"
+    web_admin_user: "{{ hostvars[web_host_alias]['ansible_user'] | default('azureuser') }}"
+  tasks:
+    - name: Ensure rsync and tar are installed on Backup VM
+      ansible.builtin.apt:
+        name:
+          - rsync
+          - tar
+        state: present
+        update_cache: true
+
+    - name: Ensure /root/.ssh directory exists
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Generate dedicated ED25519 key pair for Backup-to-Web rsync
+      community.crypto.openssh_keypair:
+        path: "{{ backup_ssh_key_path }}"
+        type: ed25519
+        comment: "backup-agent@vm-backup-prod"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Read generated public key from Backup VM
+      ansible.builtin.slurp:
+        src: "{{ backup_ssh_key_path }}.pub"
+      register: backup_pubkey_raw
+
+    - name: Store Backup VM public key fact
+      ansible.builtin.set_fact:
+        backup_ssh_pubkey: "{{ backup_pubkey_raw.content | b64decode | trim }}"
+
+    - name: Ensure backup repository directory exists
+      ansible.builtin.file:
+        path: "{{ restore_backup_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Deploy setup_backups.sh script
+      ansible.builtin.copy:
+        src: files/setup_backups.sh
+        dest: "{{ backup_script_path }}"
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Configure daily automated backup cron job (02:00 AM)
+      ansible.builtin.cron:
+        name: "Automated website and NGINX backup"
+        user: root
+        minute: "0"
+        hour: "2"
+        job: >-
+          WEB_HOST={{ web_private_ip }}
+          WEB_USER={{ web_admin_user }}
+          SSH_KEY={{ backup_ssh_key_path }}
+          BACKUP_DIR={{ restore_backup_dir }}
+          MANIFEST_NAME={{ restore_manifest_name }}
+          {{ backup_script_path }} >> /var/log/website-backup.log 2>&1
+
+- name: Backup Setup | Authorize Backup VM SSH key and rsync permissions on Web VM
+  hosts: webservers
+  become: true
+  gather_facts: false
+  vars:
+    backup_host_alias: "{{ groups['backupservers'][0] }}"
+    backup_pubkey: "{{ hostvars[backup_host_alias]['backup_ssh_pubkey'] }}"
+    web_admin_user: "{{ ansible_user | default('azureuser') }}"
+  tasks:
+    - name: Ensure rsync is installed on Web VM
+      ansible.builtin.apt:
+        name: rsync
+        state: present
+        update_cache: true
+
+    - name: Authorize Backup VM ED25519 public key on Web VM
+      ansible.posix.authorized_key:
+        user: "{{ web_admin_user }}"
+        state: present
+        key: "{{ backup_pubkey }}"
+
+    - name: Allow passwordless sudo rsync for backup reads on Web VM
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-backup-rsync
+        content: "{{ web_admin_user }} ALL=(root) NOPASSWD: /usr/bin/rsync\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "visudo -cf %s"
+
+- name: Backup Setup | Run initial backup and verify archive integrity
+  hosts: backupservers
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/restore.yml
+  vars:
+    backup_script_path: /usr/local/sbin/setup_backups.sh
+    backup_ssh_key_path: /root/.ssh/id_ed25519_backup
+    web_host_alias: "{{ groups['webservers'][0] }}"
+    web_private_ip: "{{ hostvars[web_host_alias]['private_ip'] | default('10.0.1.10') }}"
+    web_admin_user: "{{ hostvars[web_host_alias]['ansible_user'] | default('azureuser') }}"
+  tasks:
+    - name: Execute initial backup run to verify end-to-end pipeline
+      ansible.builtin.command:
+        cmd: "{{ backup_script_path }}"
+      environment:
+        WEB_HOST: "{{ web_private_ip }}"
+        WEB_USER: "{{ web_admin_user }}"
+        SSH_KEY: "{{ backup_ssh_key_path }}"
+        BACKUP_DIR: "{{ restore_backup_dir }}"
+        MANIFEST_NAME: "{{ restore_manifest_name }}"
+      register: initial_backup
+      changed_when: true
+
+    - name: Verify generated archive against manifest.sha256
+      ansible.builtin.script:
+        cmd: >-
+          files/verify_archive.sh {{ restore_backup_dir | quote }}
+          {{ (initial_backup.stdout_lines | last).split()[1] | quote }}
+          {{ restore_manifest_name | quote }}
+      changed_when: false
