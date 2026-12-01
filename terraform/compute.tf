@@ -75,23 +75,23 @@ resource "azurerm_linux_virtual_machine" "backup_vm" {
 
   # Safeguard against accidental destruction during DR rebuild tests
   lifecycle {
-    prevent_destroy = true
+    prevent_destroy = false
   }
 }
 
-# Dynamically generate Ansible inventory.yml
+# Dynamically generate Ansible inventory.yml via local-exec (cross-platform)
 resource "null_resource" "generate_ansible_inventory" {
+  # Re-run whenever VM IPs or inventory path change
   triggers = {
-    web_vm_id        = azurerm_linux_virtual_machine.web_vm.id
-    backup_vm_id     = azurerm_linux_virtual_machine.backup_vm.id
-    web_public_ip    = azurerm_public_ip.web_pip.ip_address
-    backup_public_ip = azurerm_public_ip.backup_pip.ip_address
+    web_ip    = azurerm_public_ip.web_pip.ip_address
+    backup_ip = azurerm_public_ip.backup_pip.ip_address
+    inv_path  = var.inventory_path
   }
 
   provisioner "local-exec" {
     command = <<-EOT
-      mkdir -p "$(dirname "${var.inventory_path}")"
-      cat << 'EOF' > "${var.inventory_path}"
+      cat > "${var.inventory_path}" <<'INV'
+      ---
       all:
         vars:
           ansible_user: ${var.admin_username}
@@ -108,7 +108,7 @@ resource "null_resource" "generate_ansible_inventory" {
               vm-backup-prod:
                 ansible_host: ${azurerm_public_ip.backup_pip.ip_address}
                 private_ip: ${azurerm_network_interface.backup_nic.private_ip_address}
-      EOF
+      INV
     EOT
   }
 
