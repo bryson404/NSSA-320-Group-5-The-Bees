@@ -2,7 +2,7 @@
 # Runs the REAL scripts/dr-test.sh against stub terraform/ansible-playbook/ssh/curl that simulate a VM
 # lifecycle (up -> destroyed -> rebuilt-empty -> restored). Verifies ordering, guards and failure detection.
 set -uo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; REPO="$(cd "$HERE/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 P=0; X=0
 ok()  { echo "  PASS  $1"; P=$((P+1)); }

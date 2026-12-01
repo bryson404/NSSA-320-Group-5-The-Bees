@@ -4,7 +4,7 @@ Does NOT replace `ansible-playbook --syntax-check` / `ansible-lint` - run those 
 import re, subprocess, sys, pathlib, yaml
 from jinja2 import Environment, meta, TemplateSyntaxError
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 AN = ROOT / "ansible"
 fails = 0
 def ok(m):  print("  PASS ", m)

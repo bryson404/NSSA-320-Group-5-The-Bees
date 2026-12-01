@@ -2,7 +2,7 @@
 # Executes the real helper scripts used by restore.yml against fake archives in a temp dir.
 # Needs: bash, tar, sha256sum, coreutils (run as root to test ownership; otherwise skipped).
 set -uo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; F="$HERE/../../ansible/files"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; F="$HERE/../ansible/files"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 P=0; X=0
 ok()  { echo "  PASS  $1"; P=$((P+1)); }
