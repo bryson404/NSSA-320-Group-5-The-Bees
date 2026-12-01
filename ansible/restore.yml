@@ -210,6 +210,7 @@
             - name: Roll back the NGINX config
               ansible.builtin.command: cp -a /etc/nginx.pre-restore/. /etc/nginx/
               when: prerestore.stat.exists
+              changed_when: true
 
             - name: Abort - restore failed
               ansible.builtin.fail:
@@ -271,7 +272,7 @@
             state: absent
           delegate_to: localhost
           become: false
-          run_once: true
+          run_once: true  # noqa: run-once[task] -- controller-side cleanup, must run once
           changed_when: false
   handlers:
     - name: Restart nginx
