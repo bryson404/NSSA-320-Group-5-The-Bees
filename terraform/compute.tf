@@ -79,38 +79,30 @@ resource "azurerm_linux_virtual_machine" "backup_vm" {
   }
 }
 
-# Dynamically generate Ansible inventory.yml
-resource "null_resource" "generate_ansible_inventory" {
-  triggers = {
-    web_vm_id        = azurerm_linux_virtual_machine.web_vm.id
-    backup_vm_id     = azurerm_linux_virtual_machine.backup_vm.id
-    web_public_ip    = azurerm_public_ip.web_pip.ip_address
-    backup_public_ip = azurerm_public_ip.backup_pip.ip_address
-  }
+# Dynamically generate Ansible inventory.yml (cross-platform: Linux, macOS, Windows)
+resource "local_file" "ansible_inventory" {
+  filename        = var.inventory_path
+  file_permission = "0644"
 
-  provisioner "local-exec" {
-    command = <<-EOT
-      mkdir -p "$(dirname "${var.inventory_path}")"
-      cat << 'EOF' > "${var.inventory_path}"
-      all:
-        vars:
-          ansible_user: ${var.admin_username}
-          ansible_ssh_private_key_file: ~/.ssh/id_ed25519
-          ansible_python_interpreter: /usr/bin/python3
-        children:
-          webservers:
-            hosts:
-              vm-web-prod:
-                ansible_host: ${azurerm_public_ip.web_pip.ip_address}
-                private_ip: ${azurerm_network_interface.web_nic.private_ip_address}
-          backupservers:
-            hosts:
-              vm-backup-prod:
-                ansible_host: ${azurerm_public_ip.backup_pip.ip_address}
-                private_ip: ${azurerm_network_interface.backup_nic.private_ip_address}
-      EOF
-    EOT
-  }
+  content = <<-EOF
+    ---
+    all:
+      vars:
+        ansible_user: ${var.admin_username}
+        ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+        ansible_python_interpreter: /usr/bin/python3
+      children:
+        webservers:
+          hosts:
+            vm-web-prod:
+              ansible_host: ${azurerm_public_ip.web_pip.ip_address}
+              private_ip: ${azurerm_network_interface.web_nic.private_ip_address}
+        backupservers:
+          hosts:
+            vm-backup-prod:
+              ansible_host: ${azurerm_public_ip.backup_pip.ip_address}
+              private_ip: ${azurerm_network_interface.backup_nic.private_ip_address}
+  EOF
 
   depends_on = [
     azurerm_linux_virtual_machine.web_vm,
