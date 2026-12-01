@@ -1,0 +1,16 @@
+name: Mirror to Azure DevOps
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # AZURE_REPO = dev.azure.com/<org>/<project>/_git/<repo> (no https://, spaces as %20)
+      - name: Push to Azure DevOps
+        run: git push --force "https://x:${{ secrets.AZURE_PAT }}@${{ secrets.AZURE_REPO }}" "HEAD:refs/heads/${{ github.ref_name }}"
